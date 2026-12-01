@@ -53,6 +53,8 @@ pnpm tag            # 現在バージョンのgitタグを作成してmain・タ
 
 複雑度チェック（cccc）はCIの `complexity` ジョブで実行される（閾値は `cccc.toml`）。ローカルでは `cccc .`（`--table` で表形式）で確認できる。
 
+依存の engines・os・cpu の対応チェック（`pnpm audit engines`）はCIの `audit` ワークフロー（`.github/workflows/audit.yml`）で実行される。pnpm 12.24.0 以降が要る。
+
 ## 動作確認
 
 **テスト実行**
