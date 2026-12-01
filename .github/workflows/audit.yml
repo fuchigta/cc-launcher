@@ -1,0 +1,55 @@
+name: audit
+
+# 依存が CI の Node.js・プラットフォームに対応しているかを確かめる。
+#
+# - 版: pnpm 12.25.1、Node 24。`pnpm audit engines` は pnpm 12.24.0 で追加されたため
+#   12.24.0 以降が要る（npm の latest タグは 2026-12-01 時点で 12.23.0 のままで、12.24 以降は
+#   next-12 タグ）。12.x の最新パッチ 12.25.1 を明示的に固定する。ci.yml・release.yml の
+#   pnpm 9 とは版がずれているが、版の一元化は別に扱う
+# - --config.strict-dep-builds=false: pnpm 12 はビルドスクリプトが未承認の依存（esbuild・
+#   lefthook の 2 件）があると install を ERR_PNPM_IGNORED_BUILDS で落とす。このジョブは
+#   ビルド成果物を使わないので、未承認のビルドを実行せずに警告だけにする。どれを承認するか
+#   （allowBuilds）は版の一元化と合わせて扱う
+# - 見るもの: pnpm-lock.yaml の packages に記録された各依存の engines（node・pnpm）と
+#   os・cpu・libc を、実行中の Node.js とプラットフォームに照らし、インストール対象のうち
+#   対応外のものがあれば終了コード 1 で落ちる。node_modules 内の package.json ではなく
+#   lockfile を読む。判定はこのジョブの Node 24 と ubuntu-latest（linux-x64・glibc）に対する
+#   もので、Windows 向けの ci.yml・release.yml の環境（Node lts/*・windows-latest）は見ない
+# - 実測（2026-11-29、2026-12-01 に pnpm 12.25.1・Node 24.22.1・空のストアで再計測）:
+#   非互換 0 件（No incompatible packages found、終了コード 0）
+# - 検出の確認（2026-12-01）: lockfile の写しで vitest の engines を node >=99.0.0 に
+#   すると、その 1 件を指摘して終了コード 1。node-version を 10.0.0 にすると 48 件で終了コード 1
+# - `pnpm audit deprecations` はゲートにしない。実測は 0 件（2026-11-29、2026-12-01 に再計測）
+#   だが、非推奨は推移的依存で付くことが多くこのリポジトリ側で直せるとは限らないため、
+#   ゲートにはせず手元で確かめるにとどめる
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engines:
+    name: audit-engines
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --config.strict-dep-builds=false
+
+      - name: Audit engines
+        run: pnpm audit engines
