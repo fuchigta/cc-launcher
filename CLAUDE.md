@@ -65,6 +65,9 @@ pnpm hook:final     # 静的解析全チェック
 pnpm ts:generate    # Rust型からTypeScript型定義を生成
 ```
 
+- After a change, run `pnpm exec vitest run --since-last-run` to test only what the change affects (experimental in Vitest 5.1; `vitest run --changed <ref>` does the same against a Git ref).
+- Before you finish, run the whole suite once with `pnpm test`.
+
 **ミューテーションテスト（cargo-mutants）**
 
 テストがコードの変化（ミュータント）を検出できるかを確かめる。対象は `src-tauri/.cargo/mutants.toml` の `examine_globs`（scheduler / config / models / subscription）だけ。CI（`.github/workflows/mutation.yml`）は main との差分に掛かるミュータントだけを windows-latest で試す（メインクレートは Linux でビルドできない）。
