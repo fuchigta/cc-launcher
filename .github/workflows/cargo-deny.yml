@@ -1,0 +1,77 @@
+name: cargo-deny
+
+# Rust 依存クレート（src-tauri/ のワークスペース）のライセンス・脆弱性を cargo-deny で確かめる。
+# 設定は src-tauri/deny.toml（hitoiki の deny.toml を出発点にした横展開）。
+#
+# - 版: EmbarkStudios/cargo-deny-action@v2 は cargo-deny 0.22.2 を Rust 1.85.0 の
+#   コンテナで動かす（Dockerfile の deny_version で確認）。手元の実測も 0.22.2 で揃えた
+# - 設定の読み込み: cargo-deny は --manifest-path を渡すと、cwd に関係なくマニフェストの
+#   ディレクトリ（src-tauri/）の deny.toml を読む。--config は付けない。存在しないパスを
+#   --config に渡しても WARN を出して既定設定にフォールバックするだけで、エラーにならないため。
+#   既定設定は licenses の allow が空なので、設定が読まれなければ licenses ジョブは必ず落ちる
+#   （実測 2026-12-17: deny.toml を退避すると 601 件の rejected で終了コード 4）
+# - --workspace: src-tauri/Cargo.toml は [package] を持つ（仮想マニフェストではない）ため、
+#   これが無いと cc-launcher だけが根になり、plugins/folder-watcher・plugins/imap-watcher と
+#   その依存（imap・native-tls・openssl・mailparse など 30 クレート）が検査から漏れる
+#   （実測: 483 → 513 クレート）
+# - --all-features: Action の既定どおり残す。ワークスペースの3クレートに [features] が無く、
+#   有無で依存グラフは変わらない（実測: cargo deny list の出力が一致）。将来 feature を
+#   足したときに、その任意依存も検査に入るよう上位集合の側に倒す
+#
+# 実測（2026-12-17、cargo-deny 0.22.2、--workspace --all-features、513 クレート）:
+# - licenses: ok（0 errors）。hitoiki の13件に 0BSD を足した（plugins/imap-watcher 経由の
+#   mailparse・quoted_printable）。ワークスペースの3クレートは license 未記載のため
+#   deny.toml の clarify でリポジトリの LICENSE（MIT）を宛てた
+# - bans: ok（重複版の warning 53 件のみ）、sources: ok
+# - advisories: FAILED（error 9 件: quick-xml・tokio・chrono・url・cookie・serde_json、
+#   ほかに yanked の warning 1 件）。ignore には入れず、依存更新で直す
+#
+# ゲートの検出確認（2026-12-17、手元）: allow から MIT を外すと licenses が 137 件の
+# rejected で落ちる。deny.toml の構文を壊すと parse エラーで終了コード 1。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 毎週月曜 00:30 UTC（09:30 JST）
+    - cron: '30 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # licenses・bans・sources は Cargo.lock と deny.toml だけで結果が決まる（決定的）ので、
+  # PR と main push のゲートにする。
+  licenses:
+    name: cargo-deny (licenses, bans, sources)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          arguments: --workspace --all-features
+          command: check licenses bans sources
+
+  # advisories は RustSec の脆弱性 DB の更新で、コードを変えていない PR でも突然落ちうる。
+  # PR ゲートに入れると無関係な PR が止まるため、Go の govulncheck と同じく
+  # 週1回の定期実行と手動実行だけにする。落ちたら依存更新の PR で直す（ignore で黙らせない）。
+  # 設定は licenses ジョブと同じ経路で読まれ、そちらが PR ごとに読み込みを確かめている。
+  advisories:
+    name: cargo-deny (advisories)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          arguments: --workspace --all-features
+          command: check advisories
