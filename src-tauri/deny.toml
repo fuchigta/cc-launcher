@@ -1,0 +1,90 @@
+# cargo-deny 設定（hitoiki の deny.toml を出発点にした横展開）
+# 実行: cargo deny --manifest-path src-tauri/Cargo.toml --workspace check licenses advisories
+# CI: .github/workflows/cargo-deny.yml（licenses は PR / main push のゲート、advisories は週1回の定期実行）
+#
+# 置き場所: src-tauri/（Cargo.toml の隣）。cargo-deny 0.22.2 は --manifest-path を渡すと
+# cwd に関係なくマニフェストのディレクトリの deny.toml を読む（-L info の
+# "using config from .../src-tauri/deny.toml" で確認）。設定が見つからないと既定設定
+# （licenses の allow が空）にフォールバックするため、licenses は全クレートで落ちる。
+
+[graph]
+# 対象ターゲット。配布物は Windows のみだが、hitoiki と揃えて Windows 以外も含めて検査する。
+targets = [
+    { triple = "x86_64-pc-windows-msvc" },
+    { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "x86_64-apple-darwin" },
+    { triple = "aarch64-apple-darwin" },
+]
+all-features = false
+no-default-features = false
+
+[advisories]
+version = 2
+# 既知の脆弱性（RustSec）は cargo-deny のデフォルトで拒否される。
+# 未メンテナンスはワークスペースの直接依存のみ対象にする。
+unmaintained = "workspace"
+yanked = "warn"
+# 検出を ignore で黙らせない。検出時は依存更新で直す。
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+# 許可リスト。ここに無いライセンスはエラーになる。
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    # cc-launcher で追加（hitoiki の13件に無いもの）。
+    # 0BSD: MIT から著作権表示の保持義務まで外した permissive ライセンス（OSI 承認）。
+    # 実測（2026-12-17）: plugins/imap-watcher 経由の mailparse 0.15.0 と quoted_printable 0.5.1。
+    "0BSD",
+]
+# 許可リストに無いもの（GPL/AGPL/LGPL 等のコピーレフト系を含む）はすべて拒否される。
+
+# ワークスペースの3クレートは Cargo.toml に license が無く unlicensed になる。
+# リポジトリの LICENSE（MIT）を宛てる。Cargo.toml に license = "MIT" を書いたら消してよい。
+[[licenses.clarify]]
+crate = "cc-launcher"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "folder-watcher"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "imap-watcher"
+expression = "MIT"
+license-files = []
+
+# bans / sources も CI の PR / main push ゲート（licenses と同じジョブ）で実行する。
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# ワークスペース内の path 依存はワイルドカード扱いにしない。
+# 実測（2026-12-17）: plugins の2クレートはワークスペースのメンバーで、path 依存ではない
+# （どの Cargo.toml にも path 依存は無い）。false にしても wildcards の検出は 0 件で、
+# 将来 path 依存を足したときの備えとして hitoiki と同じ true にしておく。
+allow-wildcard-paths = true
+highlight = "all"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
