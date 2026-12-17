@@ -55,6 +55,8 @@ pnpm tag            # 現在バージョンのgitタグを作成してmain・タ
 
 依存の engines・os・cpu の対応チェック（`pnpm audit engines`）はCIの `audit` ワークフロー（`.github/workflows/audit.yml`）で実行される。pnpm 12.24.0 以降が要る。
 
+Rust 依存クレートのライセンス・bans・sources（`cargo deny`、設定は `src-tauri/deny.toml`）はCIの `cargo-deny` ワークフロー（`.github/workflows/cargo-deny.yml`）で PR と main push ごとに実行される。脆弱性（advisories）は同じワークフローの週1回の定期実行と手動実行だけで回る（PR ゲートではない）。
+
 ## 動作確認
 
 **テスト実行**
