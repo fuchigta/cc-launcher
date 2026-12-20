@@ -20,6 +20,15 @@ if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) {
   process.exit(1);
 }
 
+// git-cliff はコミット済みの履歴から CHANGELOG を作るので、未コミットの変更はリリースノートに載らない。
+// 何かを書き換える前に止める。
+const dirty = execSync("git status --porcelain", { cwd: rootDir, encoding: "utf-8" }).trim();
+if (dirty) {
+  console.error("Uncommitted changes would be missing from CHANGELOG.md. Commit them first:");
+  console.error(dirty);
+  process.exit(1);
+}
+
 // package.json
 const packageJsonPath = path.join(rootDir, "package.json");
 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
