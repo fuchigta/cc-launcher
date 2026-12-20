@@ -23,7 +23,8 @@ pnpm tag            # 現在バージョンのgitタグを作成してmain・タ
 ## コミットの決まり
 
 - **イシューごとに1コミットする。** git-cliff は Git 履歴からリリースノートを生成するため、`pnpm bump` 実行時に未コミットの変更があると CHANGELOG.md に反映されない。
-- **イシュー対応時は `Closes #N` をコミットメッセージに含める。** `fix: #N` 形式はGitHubが必ずしも自動クローズしないため。例: `fix: 説明 (Closes #N)`
+- **イシュー対応時は `Closes #N` をコミットメッセージに含める。** GitHub が閉じるのはクローズキーワード直後の番号 1 件だけで、`(#4)` は閉じず、`fix: #6 #7` は #6 しか閉じない。例: `fix: 説明 (Closes #N)`。閉じずに参照するなら `(Refs #N)`。
+- 件名の `#N` にキーワードが無いコミットと、2 件以上のイシューを閉じるコミットは、commit-msg（`scripts/check-commit-msg.sh`）と CI の `commit-msg.yml`（PR のコミットと PR タイトル）が止める。イシューに触れないコミットは `#N` を書かないので、検査に掛からない。
 
 ## Rust 型と TypeScript 型
 
@@ -44,7 +45,7 @@ pnpm ts:generate    # Rust型からTypeScript型定義を生成
 
 実際に止めるのは次の2つ。Claude の Stop フックは使わない（応答のたびに全体の clippy を回すことになり、Rust をビルドできない Linux では毎回落ちるため）。
 
-- lefthook の pre-commit（`lefthook.yml`）: 変更したファイルの種類に応じて typecheck・lint・fmt・test、clippy・fmt、ts:generate を回す。commit-msg は Conventional Commits 形式を強制する。
+- lefthook の pre-commit（`lefthook.yml`）: 変更したファイルの種類に応じて typecheck・lint・fmt・test、clippy・fmt、ts:generate を回す。commit-msg は件名の Conventional Commits 形式と、上記のイシュー参照を検査する。
 - CI（`.github/workflows/`）: `ci.yml` の check ジョブ（windows-latest で `pnpm hook:final`・`pnpm test`・cargo test）ほか、下記のゲート。
 
 失敗時の止まり方と commit 失敗の切り分けは `.claude/rules/troubleshoot.md`。
