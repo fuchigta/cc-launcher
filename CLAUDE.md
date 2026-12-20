@@ -6,6 +6,7 @@
 
 - Windows 10/11
 - `claude` コマンドがPATHに存在すること
+- メインクレートは winreg・windows クレート等に無条件依存しており Linux ではビルドできない（Rust のビルド・テストは Windows か CI で回す）
 
 ## 開発コマンド
 
@@ -13,96 +14,72 @@
 pnpm install        # 依存関係インストール
 pnpm tauri dev      # 開発モード
 pnpm tauri build    # 本番ビルド
-pnpm bump <version> # バージョン一括更新（Cargo.lockも自動更新）
-pnpm tag            # 現在バージョンのgitタグを作成してmain・タグをpush（コミット後に実行）
+pnpm bump <version> # バージョン一括更新（CHANGELOG.md・Cargo.lock も自動更新）
+pnpm tag            # 現在バージョンのgitタグを作成してmain・タグをpush
 ```
 
-## 重要な同期ポイント
+リリースは `pnpm bump <version>` → コミット → `pnpm tag` の順。
 
-**原則: イシューごとに1コミットする。** git-cliff は Git 履歴からリリースノートを生成するため、`pnpm bump` 実行時に未コミットの変更があると CHANGELOG.md に反映されない。
+## コミットの決まり
 
-**イシュー対応時は `Closes #N` をコミットメッセージに含める。** `fix: #N` 形式はGitHubが必ずしも自動クローズしないため、明示的に記載する。例: `fix: 説明 (Closes #N)`
+- **イシューごとに1コミットする。** git-cliff は Git 履歴からリリースノートを生成するため、`pnpm bump` 実行時に未コミットの変更があると CHANGELOG.md に反映されない。
+- **イシュー対応時は `Closes #N` をコミットメッセージに含める。** `fix: #N` 形式はGitHubが必ずしも自動クローズしないため。例: `fix: 説明 (Closes #N)`
 
-| 変更内容 | 更新が必要なファイル |
-|----------|---------------------|
-| バージョン更新 | `pnpm bump <version>`（CHANGELOG.md + Cargo.lock も自動更新）→ コミット → `pnpm tag` |
-| Tauriコマンド追加 | src-tauri/src/lib.rs のみ（型定義は自動生成） |
-| Rust型定義の変更 | `#[derive(ts_rs::TS)] #[ts(export)]`付き構造体を変更するとpre-commitフックが`pnpm ts:generate`を自動実行してsrc-tauri/bindings/を更新する。必要に応じてsrc/types.tsから該当型をimportに置き換え |
+## Rust 型と TypeScript 型
 
-## コードスタイル
+- フロント共有型は ts-rs で `src-tauri/bindings/` に自動生成する（属性の付け方と AppConfig にフィールドを足したときの `Settings.tsx` の扱いは `.claude/rules/rust-models.md`）。`src/types.ts` は手動定義なので、生成された型があれば import に置き換える。
+- `src-tauri/bindings/` は手動編集しない（`.claude/settings.json` の PreToolUse フックが止める）。再生成は `pnpm ts:generate`（models.rs / config.rs の変更時は pre-commit が自動実行して git add する）。
 
-**TypeScript/React (src/)**
-- 関数コンポーネント + Hooks
-- HashRouterでルーティング
-- 共有型はtypes.tsに定義
+## テストと品質チェック
 
-**Rust (src-tauri/)**
-- TauriコマンドはResult<T, String>で返す
-- 型定義にts-rs deriveを追加することでTypeScript型を自動生成
-- フロント共有型には `#[derive(ts_rs::TS)] #[ts(export)]` を付与
-- `#[serde(rename_all = "camelCase")]` がある場合は `#[ts(rename_all = "camelCase")]` も追加
-- `#[serde(rename = "foo")]` がある場合は `#[ts(rename = "foo")]` も追加
-
-## 自動チェック
-
-以下のチェックはClaude応答完了時（Stopフック）に自動実行される（手動実行不要）:
-
-- TypeScript: `pnpm ts:typecheck` + `pnpm ts:lint` + `pnpm ts:fmt:check`
-- JavaScript: `pnpm js:lint` + `pnpm js:fmt:check`
-- Rust: `pnpm rs:lint` + `pnpm rs:fmt:check`
-
-複雑度チェック（cccc）はCIの `complexity` ジョブで実行される（閾値は `cccc.toml`）。ローカルでは `cccc .`（`--table` で表形式）で確認できる。
-
-依存の engines・os・cpu の対応チェック（`pnpm audit engines`）はCIの `audit` ワークフロー（`.github/workflows/audit.yml`）で実行される。pnpm 12.24.0 以降が要る。
-
-Rust 依存クレートのライセンス・bans・sources（`cargo deny`、設定は `src-tauri/deny.toml`）はCIの `cargo-deny` ワークフロー（`.github/workflows/cargo-deny.yml`）で PR と main push ごとに実行される。脆弱性（advisories）は同じワークフローの週1回の定期実行と手動実行だけで回る（PR ゲートではない）。
-
-## 動作確認
-
-**テスト実行**
 ```bash
 pnpm test:all       # 全テスト一括（フロントエンド + Rust）
 pnpm test           # フロントエンドテストのみ (Vitest)
-pnpm hook:final     # 静的解析全チェック
+pnpm hook:final     # 静的解析全チェック（ts/js の typecheck・lint・fmt と rs の clippy・fmt）
 pnpm ts:generate    # Rust型からTypeScript型定義を生成
 ```
 
 - After a change, run `pnpm exec vitest run --since-last-run` to test only what the change affects (experimental in Vitest 5.1; `vitest run --changed <ref>` does the same against a Git ref).
 - Before you finish, run the whole suite once with `pnpm test`.
 
-**ミューテーションテスト（cargo-mutants）**
+実際に止めるのは次の2つ（Claude の Stop フックは現在登録されておらず、応答完了時には何も走らない）:
 
-テストがコードの変化（ミュータント）を検出できるかを確かめる。対象は `src-tauri/.cargo/mutants.toml` の `examine_globs`（scheduler / config / models / subscription）だけ。CI（`.github/workflows/mutation.yml`）は main との差分に掛かるミュータントだけを windows-latest で試す（メインクレートは Linux でビルドできない）。
+- lefthook の pre-commit（`lefthook.yml`）: 変更したファイルの種類に応じて typecheck・lint・fmt・test、clippy・fmt、ts:generate を回す。commit-msg は Conventional Commits 形式を強制する。
+- CI（`.github/workflows/`）: `ci.yml` の check ジョブ（windows-latest で `pnpm hook:final`・`pnpm test`・cargo test）ほか、下記のゲート。
+
+失敗時の止まり方と commit 失敗の切り分けは `.claude/rules/troubleshoot.md`。
+
+### CI のゲート
+
+閾値・設定はそれぞれの設定ファイルとワークフロー冒頭のコメントが正。cccc と jscpd の閾値はラチェットで、複雑度や重複を減らして実測が下がったら閾値も下げる。
+
+- 複雑度（cccc、`ci.yml` の complexity ジョブ、閾値は `cccc.toml`）: ローカルは `cccc .`（`--table` で表形式）。
+- 重複（jscpd、`jscpd.yml`、設定は `.jscpd.json`）: 手元で測るときは CLI の `--ignore` を渡さず `.jscpd.json` を使う（`--ignore` は設定の ignore を置き換えて数値がずれる）。
+- 依存の engines・os・cpu（`pnpm audit engines`、`audit.yml`）: pnpm 12.24.0 以降が要る。
+- Rust 依存（`cargo deny`、`cargo-deny.yml`、設定は `src-tauri/deny.toml`）: licenses・bans・sources は PR と main push ごと。advisories は RustSec DB の更新でコード無変更の PR も落ちうるため、週1回の定期実行と手動実行だけ。落ちたら ignore せず依存更新で直す。
+
+## ミューテーションテスト
+
+cargo-mutants でテストがミュータントを検出できるかを確かめる。対象は `src-tauri/.cargo/mutants.toml` の `examine_globs`（scheduler / config / models / subscription）だけ。CI（`mutation.yml`）は main との差分に掛かるミュータントだけを windows-latest で試す。
 
 ```bash
 # 道具（CI と同じ版。Cargo.toml の依存には入れない）
 cargo install --locked cargo-mutants@27.1.0 cargo-nextest@0.9.152
 
-# 作業中の変更に掛かるミュータントを数えて試す（src-tauri/ で実行。差分は --relative=src-tauri が必須で、
-# リポジトリ根からのパスのままだと無言で 0 件になる）
+# src-tauri/ で実行。差分は --relative=src-tauri が必須（根からのパスのままだと無言で 0 件）
 cd src-tauri
 git diff --relative=src-tauri origin/main...HEAD > /tmp/mutants.diff
 cargo mutants --list --in-diff /tmp/mutants.diff
 cargo mutants --in-diff /tmp/mutants.diff --in-place
 ```
 
-`--in-place` は、木をコピーすると .gitignore された `plugins/bin/*.exe` が無くなりビルドできないため（作業ツリーを直接書き換えて戻すので、中断したら `git diff` で残りが無いか確かめる）。結果は `src-tauri/mutants.out/`（`missed.txt` が生き残り、`outcomes.json` が集計）。ゲートは差分の生き残りが `MAX_MISSED` を超えると落ちる。落ちたらテストを足す。テストで殺せない等価ミュータントなら PR に理由を書いて上限を見直す（`#[mutants::skip]` は関数単位で検出力を失うので使わない）。
+- `--in-place` が要るのは、木をコピーすると .gitignore された `plugins/bin/*.exe` が無くなりビルドできないため。作業ツリーを直接書き換えて戻すので、中断したら `git diff` で残りが無いか確かめる。
+- 結果は `src-tauri/mutants.out/`（`missed.txt` が生き残り、`outcomes.json` が集計）。ゲートは差分の生き残りが `MAX_MISSED` を超えると落ちる。落ちたらテストを足す。テストで殺せない等価ミュータントなら PR に理由を書いて上限を見直す（`#[mutants::skip]` は関数単位で検出力を失うので使わない）。
 
-**UI確認（playwright-cli）**
+## UI確認
 
-`pnpm tauri dev` 起動後、`playwright-cli` でTauri APIモックを注入してブラウザ上で確認する。
-詳細手順: [docs/ui-check.md](docs/ui-check.md)
+`pnpm tauri dev` 起動後、`playwright-cli` でTauri APIモックを注入してブラウザ上で確認する。手順は [docs/ui-check.md](docs/ui-check.md)（フロント変更後の実行は `.claude/rules/frontend.md`）。
 
 ## 設定
 
-設定ファイル: `%APPDATA%\cc-launcher\config.json`（型定義: `src/types.ts` の `AppConfig`）
-
-## コード構成
-
-| 関心事 | 参照先 |
-|--------|--------|
-| ウィンドウ定義 | `src-tauri/tauri.conf.json` |
-| Tauriコマンド | `src-tauri/src/lib.rs`（`generate_handler![]`） |
-| フロントエンドルート | `src/main.tsx` |
-| TypeScript型定義 | `src-tauri/bindings/`（自動生成） + `src/types.ts`（手動定義） |
-| Rust型定義 | `src-tauri/src/models.rs`, `src-tauri/src/config.rs` |
+設定ファイル: `%APPDATA%\cc-launcher\config.json`（Rust 側は `src-tauri/src/config.rs`、TS 側は `src/types.ts` の `AppConfig`）
