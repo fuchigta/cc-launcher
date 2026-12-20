@@ -42,7 +42,7 @@ pnpm ts:generate    # Rust型からTypeScript型定義を生成
 - After a change, run `pnpm exec vitest run --since-last-run` to test only what the change affects (experimental in Vitest 5.1; `vitest run --changed <ref>` does the same against a Git ref).
 - Before you finish, run the whole suite once with `pnpm test`.
 
-実際に止めるのは次の2つ（Claude の Stop フックは現在登録されておらず、応答完了時には何も走らない）:
+実際に止めるのは次の2つ。Claude の Stop フックは使わない（応答のたびに全体の clippy を回すことになり、Rust をビルドできない Linux では毎回落ちるため）。
 
 - lefthook の pre-commit（`lefthook.yml`）: 変更したファイルの種類に応じて typecheck・lint・fmt・test、clippy・fmt、ts:generate を回す。commit-msg は Conventional Commits 形式を強制する。
 - CI（`.github/workflows/`）: `ci.yml` の check ジョブ（windows-latest で `pnpm hook:final`・`pnpm test`・cargo test）ほか、下記のゲート。
