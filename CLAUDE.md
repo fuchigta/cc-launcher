@@ -20,6 +20,11 @@ pnpm tag            # 現在バージョンのgitタグを作成してmain・タ
 
 リリースは `pnpm bump <version>` → コミット → `pnpm tag` の順。
 
+## pnpm の版とビルドスクリプトの承認
+
+- pnpm の版は `package.json` の `packageManager` が正。ワークフローの `pnpm/action-setup` には `version:` を書かない（両方に書いて食い違うと action がエラーで止まる）。
+- 依存のビルドスクリプトは `pnpm-workspace.yaml` の `allowBuilds` で承認したものだけが動く。承認しているのは esbuild（vite 経由）と lefthook（`prepare` の `lefthook install` が使う）の 2 件で、どちらも pnpm 9 の頃から既定で実行されていた。未承認の依存が増えると install が `ERR_PNPM_IGNORED_BUILDS` で落ちるので、緩和フラグで避けず、承認するかどうかをユーザーに確認する。
+
 ## コミットの決まり
 
 - **イシューごとに1コミットする。** git-cliff は Git 履歴からリリースノートを生成するため、`pnpm bump` 実行時に未コミットの変更があると CHANGELOG.md に反映されない（`pnpm bump` は未追跡ファイルを含む未コミットの変更があると、何も書き換えずに止まる）。
