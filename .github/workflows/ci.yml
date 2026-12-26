@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# checkout と検査・テストだけで、リポジトリへの書き込み操作が無いため read で足りる
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: windows-latest
