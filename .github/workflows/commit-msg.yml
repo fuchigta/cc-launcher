@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# 同じ PR に続けて push したり PR を編集したりしたら、古い実行をキャンセルして最新のコミットだけを検査する。
+# group は「ワークフロー名-PR 番号」なので、別の PR や別のワークフローとは競合しない。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   commit-msg:
     runs-on: ubuntu-latest
