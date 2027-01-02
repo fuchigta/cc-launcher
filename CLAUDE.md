@@ -51,7 +51,7 @@ pnpm ts:generate    # Rust型からTypeScript型定義を生成
 実際に止めるのは次の2つ。Claude の Stop フックは使わない（応答のたびに全体の clippy を回すことになり、Rust をビルドできない Linux では毎回落ちるため）。
 
 - lefthook の pre-commit（`lefthook.yml`）: 変更したファイルの種類に応じて typecheck・lint・fmt・test、clippy・fmt、ts:generate を回す。commit-msg は件名の Conventional Commits 形式と、上記のイシュー参照を検査する。
-- CI（`.github/workflows/`）: `ci.yml` の check ジョブ（windows-latest で `pnpm hook:final`・`pnpm test`・cargo test）ほか、下記のゲート。
+- CI（`.github/workflows/`）: `ci.yml` の frontend ジョブ（ubuntu-latest で ts/js の typecheck・lint・fmt と `pnpm test`）と rust ジョブ（windows-latest で clippy・fmt・cargo test）ほか、下記のゲート。`pnpm hook:final` に検査を足したら `ci.yml` の該当ジョブにも足す。
 
 失敗時の止まり方と commit 失敗の切り分けは `.claude/rules/troubleshoot.md`。
 
