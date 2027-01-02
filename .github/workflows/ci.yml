@@ -20,13 +20,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    runs-on: windows-latest
+  # 検査は frontend と rust の 2 ジョブに分けて並列に回す。2 つを合わせて `pnpm hook:final` の全項目と
+  # `pnpm test`・cargo test になる。hook:final に検査を足したら、ここの該当ジョブにもステップを足す
+  frontend:
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Configure git line endings
-        run: git config --global core.autocrlf false
-
       - name: Checkout repository
         uses: actions/checkout@v7
 
@@ -39,6 +38,40 @@ jobs:
           node-version: 'lts/*'
           cache: 'pnpm'
 
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (src)
+        run: pnpm ts:typecheck
+
+      - name: Lint (src)
+        run: pnpm ts:lint
+
+      - name: Check formatting (src)
+        run: pnpm ts:fmt:check
+
+      - name: Lint (scripts)
+        run: pnpm js:lint
+
+      - name: Check formatting (scripts)
+        run: pnpm js:fmt:check
+
+      - name: Run frontend tests
+        run: pnpm test
+
+  # メインクレートが winreg・windows クレートに無条件依存し、Linux ではビルドできないため windows-latest。
+  # clippy と cargo test は dist/ も node_modules も使わないので、pnpm と Node のセットアップは置かない。
+  # package.json の rs:* はランナーに入っている npm で呼ぶ（コマンドの定義を package.json に一本化する）
+  rust:
+    runs-on: windows-latest
+
+    steps:
+      - name: Configure git line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -49,9 +82,6 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
       - name: Create plugin binary stubs
         run: |
           New-Item -ItemType Directory -Force -Path src-tauri/plugins/bin
@@ -61,11 +91,11 @@ jobs:
           New-Item -ItemType File -Force -Path src-tauri/cli/bin/cc-launcher-cli.exe
         shell: pwsh
 
-      - name: Run all checks
-        run: pnpm hook:final
+      - name: Run clippy
+        run: npm run rs:lint
 
-      - name: Run frontend tests
-        run: pnpm test
+      - name: Check Rust formatting
+        run: npm run rs:fmt:check
 
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
